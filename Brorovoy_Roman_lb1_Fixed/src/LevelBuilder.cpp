@@ -1,0 +1,80 @@
+#include "LevelBuilder.h"
+
+#include <cstddef>
+#include <memory>
+#include <stdexcept>
+
+LevelBuilder::LevelBuilder() : factoryTurnsBetweenSpawns_(6) {
+	playerConfig_.maxHealth = 100;
+	playerConfig_.attack = 12;
+	playerConfig_.maxEnergy = 30;
+	playerConfig_.energyRegeneration = 15;
+	playerConfig_.speed = 4;
+
+	allyConfig_.maxHealth = 60;
+	allyConfig_.attack = 8;
+}
+
+World LevelBuilder::Build(const std::vector<std::string>& layout) const {
+	ValidateLayout(layout);
+	World world(static_cast<int>(layout[0].size()), static_cast<int>(layout.size()));
+	for (std::size_t y = 0; y < layout.size(); ++y) {
+		for (std::size_t x = 0; x < layout[y].size(); ++x) {
+			ApplySymbol(world, layout[y][x], Position(static_cast<int>(x), static_cast<int>(y)));
+		}
+	}
+	if (!world.HasPlayer()) {
+		throw std::invalid_argument("На карте нет робота игрока (символ P)");
+	}
+	return world;
+}
+
+void LevelBuilder::ValidateLayout(const std::vector<std::string>& layout) const {
+	if (layout.empty()) {
+		throw std::invalid_argument("Карта пуста");
+	}
+	for (const std::string& row : layout) {
+		if (row.size() != layout[0].size()) {
+			throw std::invalid_argument("Все строки карты должны быть одной длины");
+		}
+	}
+}
+
+void LevelBuilder::ApplySymbol(World& world, char symbol, const Position& position) const {
+	switch (symbol) {
+		case '.':
+			return;
+		case '#':
+			RequireSuccess(world.GetField().TrySetCellType(position, CellType::Wall), symbol, position);
+			return;
+		case '~':
+			RequireSuccess(world.GetField().TrySetCellType(position, CellType::Swamp), symbol, position);
+			return;
+		case 'P':
+			RequireSuccess(world.TrySetPlayer(
+				std::make_unique<Robot>(Team::Player, playerConfig_), position), symbol, position);
+			return;
+		case 'A':
+			RequireSuccess(world.TryAddComputerRobot(
+				std::make_unique<Robot>(Team::Player, allyConfig_), position), symbol, position);
+			return;
+		case 'E':
+			RequireSuccess(world.TryAddComputerRobot(
+				std::make_unique<Robot>(Team::Enemy, enemyConfig_), position), symbol, position);
+			return;
+		case 'F':
+			RequireSuccess(world.TryAddFactory(
+				RobotFactory(position, factoryTurnsBetweenSpawns_, enemyConfig_)), symbol, position);
+			return;
+		default:
+			RequireSuccess(false, symbol, position);
+	}
+}
+
+void LevelBuilder::RequireSuccess(bool isSuccess, char symbol, const Position& position) const {
+	if (!isSuccess) {
+		throw std::invalid_argument(std::string("Не удалось разместить '") + symbol +
+			"' в клетке (" + std::to_string(position.GetX()) + ", " +
+			std::to_string(position.GetY()) + ")");
+	}
+}
