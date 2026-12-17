@@ -1,0 +1,33 @@
+# Исправления после защиты
+
+Номера строк указаны для файлов в каталоге src.
+
+- Добавил меню начальной способности. Для выбора достаточно ввести цифру от 0 до 3 и нажать Enter.
+  ConsoleInterface.cpp:176-186, CommandInput.cpp:40-49, Application.h:116-125.
+
+- Разделил ввод, вывод и логирование. Их реализации выбираю в main.cpp.
+  Application.h:10-13, main.cpp:8-24.
+
+- Заменил bool в шаблоне Logger на тип. Можно писать в один файл, разделить сообщения и ошибки или отключить запись.
+  Logger.h:9-21, Logger.h:28-33.
+
+- Убрал unique_ptr для Game и Session. При перемещении сеанса карта видимости больше не ссылается на старое поле.
+  Application.h:110-113, Game.h:80, VisibilityMap.h:22-28, VisibilityMap.cpp:4-13.
+
+- Убрал зависимость Ability от World. Поиск целей и перемещение вынес в AbilityContext.
+  Ability.h:3-12, AbilityContext.cpp:6-38, Robot.cpp:230-237.
+
+- Добавил названия и эффекты способностей и статусов, стоимость применения и прочность щита.
+  ConsoleInterface.cpp:135-173, ConsoleInterface.cpp:217-236.
+
+- Вынес циклы генерации карты в отдельные методы, убрал лишние параметры и разбил длинные строки.
+  RandomLevels.h:18-38, Game.h:121-142, Game.h:159-181, LevelBuilder.cpp:20-35.
+
+- Задал количество случайных уровней параметром шаблона RandomLevels.
+  RandomLevels.h:41-46.
+
+- Исправил повторное назначение способностей врагам при загрузке.
+  World.cpp:31-45, SaveRepository.cpp:195-208.
+
+- Добавил тесты для смены интерфейса, восстановления сеанса и логирования.
+  tests/ArchitectureTests.h:69-79, tests/ArchitectureTests.h:101-123, tests/ArchitectureTests.h:124-141, tests/test_main.cpp:8.
