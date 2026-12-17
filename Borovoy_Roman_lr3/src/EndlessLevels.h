@@ -1,6 +1,7 @@
 #pragma once
 #include "RandomLevels.h"
-class EndlessLevels : public RandomLevels {
+
+class EndlessLevels : public RandomMapGenerator {
 public:
-	int Count() const { return 0; }
+    int Count() const { return 0; }
 };

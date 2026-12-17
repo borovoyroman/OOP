@@ -1,48 +1,50 @@
 #include "MovementController.h"
 
 MovementController::MovementController(World& world)
-	: world_(world) {}
+    : world_(world) {}
 
 ActionResult MovementController::TryStep(
-	Robot& robot, const Position& destination) {
+    Robot& robot, const Position& destination) {
 
-	GameField& field = world_.GetField();
-	if (!robot.IsAlive() || !field.ContainsRobot(robot) || !field.IsInside(destination)) return ActionResult::Blocked;
-	Position origin = field.GetRobotPosition(robot);
+    GameField& field = world_.GetField();
+    if (!robot.IsAlive() || !field.ContainsRobot(robot) || !field.IsInside(destination)) {
+        return ActionResult::Blocked;
+    }
+    Position origin = field.GetRobotPosition(robot);
 
-	bool isNeighbor =
-		origin.ManhattanDistanceTo(destination) == 1;
+    bool isNeighbor =
+        origin.ManhattanDistanceTo(destination) == 1;
 
-	if (!isNeighbor || !field.IsInside(destination)) {
-		return ActionResult::Blocked;
-	}
+    if (!isNeighbor || !field.IsInside(destination)) {
+        return ActionResult::Blocked;
+    }
 
-	const Cell& destinationCell = field.GetCell(destination);
+    const Cell& destinationCell = field.GetCell(destination);
 
-	if (!destinationCell.IsPassable()) {
-		return ActionResult::Blocked;
-	}
+    if (!destinationCell.IsPassable()) {
+        return ActionResult::Blocked;
+    }
 
-	if (Robot* occupant = destinationCell.GetOccupant()) {
-		return Interact(robot, *occupant);
-	}
+    if (Robot* occupant = destinationCell.GetOccupant()) {
+        return Interact(robot, *occupant);
+    }
 
-	if (!robot.TrySpendMovement(destinationCell.GetMovementCost())) {
-		return ActionResult::NotEnoughMovement;
-	}
+    if (!robot.TrySpendMovement(destinationCell.GetMovementCost())) {
+        return ActionResult::NotEnoughMovement;
+    }
 
-	field.TryMoveRobot(robot, destination);
-	return ActionResult::Moved;
+    field.TryMoveRobot(robot, destination);
+    return ActionResult::Moved;
 }
 
 ActionResult MovementController::Interact(
-	Robot& actor, Robot& target) {
+    Robot& actor, Robot& target) {
 
-	ActionResult result = actor.InteractWith(target);
+    ActionResult result = actor.InteractWith(target);
 
-	if (!target.IsAlive()) {
-		world_.GetField().RemoveRobot(target);
-	}
+    if (!target.IsAlive()) {
+        world_.GetField().RemoveRobot(target);
+    }
 
-	return result;
+    return result;
 }

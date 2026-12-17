@@ -11,24 +11,29 @@
 
 class ComputerController {
 public:
-	ComputerController(World& world, MovementController& movementController, GameEvent::Sink sink={});
+    ComputerController(World& world, MovementController& movementController,
+                       GameEvent::Sink sink = {});
 
-	void TakeTurn(Robot& robot);
+    void TakeTurn(Robot& robot);
 
 private:
-	struct Path {
-		Position firstStep;
-		int cost;
-	};
+    struct Path {
+        Position firstStep;
+        int cost;
+    };
 
-	std::optional<Position> FindBestStep(const Robot& robot) const;
-	std::optional<Path> FindPath(const Position& start, const Position& goal) const;
-	bool CanEnter(const Position& position, const Position& goal) const;
+    std::optional<Position> FindBestStep(const Robot& robot) const;
+    std::optional<Path> FindPath(const Position& start, const Position& goal) const;
+    bool CanEnter(const Position& position, const Position& goal) const;
 
-	void Report(const std::string& message) const { if(sink_) sink_(GameEvent::Gameplay,message); }
-	GameEvent::Sink sink_;
-	World& world_;
-	MovementController& movementController_;
+    void UseAbilities(Robot& robot);
+    std::optional<Position> FindTeleportTarget(const Robot& robot) const;
+    void Report(const std::string& message, int type = GameEvent::Gameplay) const {
+        if (sink_) sink_(type, message);
+    }
+    GameEvent::Sink sink_;
+    World& world_;
+    MovementController& movementController_;
 };
 
 #endif

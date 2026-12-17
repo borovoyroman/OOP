@@ -3,110 +3,144 @@
 #include "FixedLevels.h"
 #include "RandomLevels.h"
 #include "EndlessLevels.h"
-#include "CommandInput.h"
-#include "ConfiguredView.h"
 #include "SaveRepository.h"
-#include "Logger.h"
-#include <iostream>
-#include <sstream>
+#include <optional>
+#include <utility>
 
-template<class View,bool SplitLogs> class Application {
+template<class Input, class View, class Log> class Application {
 public:
-	void Run() {
-		CommandInput input(std::cin,"controls.cfg");
-		View view(std::cout);
-		if(input.UsedDefaults()) view.ShowMessage("Некорректный controls.cfg: управление по умолчанию");
-		view.ShowMessage("Маска логирования 0..15: 1 программа, 2 игра, 4 ошибки программы, 8 ошибки игры");
-		int mask;
-		if(!ReadNumber(mask,0,15)) return;
-		Logger<SplitLogs> log(mask);
-		if(input.UsedDefaults()) log.Write(GameEvent::ProgramError,"invalid controls configuration");
-		log.Write(GameEvent::Program,"application start");
-		std::unique_ptr<Session> saved;
-		int mode=0,difficulty=0;
-		while(true) {
-			try {
-				if(!saved) {
-					view.ShowMessage("Меню: 1 фиксированные уровни, 2 случайные, 3 бесконечные, 4 загрузить, 0 выход, 5 логирование");
-					std::string line;
-					if(!std::getline(std::cin,line)||line=="0") { log.Write(GameEvent::Program,"application exit"); return; }
-					if(line=="5") {
-						view.ShowMessage("Маска логирования 0..15:");
-						if(!ReadNumber(mask,0,15)) { if(!std::cin) return; continue; }
-						log=Logger<SplitLogs>(mask);
-						continue;
-					}
-					if(line=="4") {
-						log.Write(GameEvent::Program,"menu load attempt");
-						saved=repository_.Load("save.txt");
-						log.Write(GameEvent::Program,"load success");
-					} else if(line=="1"||line=="2"||line=="3") {
-						mode=line[0]-'1';
-						view.ShowMessage("Сложность 0..3 (число случайных модификаторов):");
-						if(!ReadNumber(difficulty,0,3)) { if(!std::cin) return; continue; }
-						log.Write(GameEvent::Program,"new game mode="+std::to_string(mode)+" difficulty="+std::to_string(difficulty));
-					} else continue;
-				}
-				if(saved) { mode=saved->GetMode(); difficulty=saved->GetDifficulty(); }
-				if(mode==0) saved=Play<FixedLevels>(mode,difficulty,std::move(saved),input,view,log);
-				else if(mode==1) saved=Play<RandomLevels>(mode,difficulty,std::move(saved),input,view,log);
-				else saved=Play<EndlessLevels>(mode,difficulty,std::move(saved),input,view,log);
-			} catch(const std::exception& e) {
-				log.Write(GameEvent::ProgramError,e.what());
-				view.ShowMessage(e.what());
-				saved.reset();
-			}
-		}
-	}
+    Application(Input& input, View& view, Log& log)
+        : input_(input), view_(view), log_(log) {}
+
+    void Run() {
+        if (input_.UsedDefaults()) {
+            view_.ShowMessage("Некорректный controls.cfg: управление по умолчанию");
+        }
+        view_.ShowLogOptions();
+        int mask;
+        if (!input_.ReadNumber(mask, 0, 15)) return;
+        log_.SetMask(mask);
+        if (input_.UsedDefaults()) {
+            WriteLog(GameEvent::ProgramError, "invalid controls configuration");
+        }
+        WriteLog(GameEvent::Program, "application start");
+        std::optional<Session> saved;
+        int mode = 0, difficulty = 0;
+        while (true) {
+            try {
+                if (!saved) {
+                    view_.ShowMenu();
+                    int choice;
+                    if (!input_.ReadNumber(choice, 0, 5)) {
+                        if (input_.EndOfInput()) return;
+                        continue;
+                    }
+                    if (choice == 0) {
+                        WriteLog(GameEvent::Program, "application exit");
+                        return;
+                    }
+                    if (choice == 5) {
+                        view_.ShowLogOptions();
+                        if (input_.ReadNumber(mask, 0, 15)) log_.SetMask(mask);
+                        else if (input_.EndOfInput()) return;
+                        continue;
+                    }
+                    if (choice == 4) {
+                        saved.emplace(LoadSession());
+                    } else {
+                        mode = choice - 1;
+                        view_.ShowDifficultyOptions();
+                        if (!input_.ReadNumber(difficulty, 0, 3)) {
+                            if (input_.EndOfInput()) return;
+                            continue;
+                        }
+                        WriteLog(GameEvent::Program, "new game mode=" +
+                                 std::to_string(mode) + " difficulty=" +
+                                 std::to_string(difficulty));
+                    }
+                }
+                if (saved) {
+                    mode = saved->GetMode();
+                    difficulty = saved->GetDifficulty();
+                }
+                saved = PlaySelected(mode, difficulty, std::move(saved));
+            } catch (const std::exception& e) {
+                ReportError(e);
+                saved.reset();
+            }
+        }
+    }
+
 private:
-	bool ReadNumber(int& value,int low,int high) const {
-		std::string line,extra;
-		if(!std::getline(std::cin,line)) return false;
-		std::istringstream parser(line);
-		return (parser>>value) && !(parser>>extra) && value>=low && value<=high;
-	}
-	SaveRepository repository_;
-	template<class Levels> std::unique_ptr<Session> Play(int mode,int difficulty,std::unique_ptr<Session> saved,CommandInput& input,View& view,Logger<SplitLogs>& log) {
-		auto sink=[&log](int type,const std::string& message) { log.Write(type,message); };
-		std::unique_ptr<Game<Levels>> game;
-		if(saved) game=std::make_unique<Game<Levels>>(std::move(saved),sink);
-		else game=std::make_unique<Game<Levels>>(mode,difficulty,sink);
-		log.Write(GameEvent::Program,"session start");
-		view.ShowHelp();
-		view.ShowMessage("k - сохранить, o - загрузить, q - меню (клавиши по умолчанию)");
-		view.ShowMessage("Модификаторы: 1 одна способность за ход; 2 случайный статус; 4 сохранять статусы; 8 запрет улучшений");
-		while(game->State().GetOutcome()==GameOutcome::InProgress) {
-			const auto& s=game->State();
-			view.SetMode(s.GetViewMode());
-			view.ShowMessage("Уровень "+std::to_string(s.GetLevel())+" | маска модификаторов "+std::to_string(s.GetModifiers()));
-			view.Render(s.GetWorld(),s.GetVisibility(),s.GetTurn());
-			view.ShowPrompt();
-			auto cmd=input.Read();
-			try {
-				if(cmd.type==Command::Type::Save) {
-					log.Write(GameEvent::Program,"save attempt");
-					repository_.Save(s,"save.txt");
-					log.Write(GameEvent::Program,"save success");
-					view.ShowMessage("Сохранено");
-					continue;
-				}
-				if(cmd.type==Command::Type::Load) {
-					log.Write(GameEvent::Program,"load attempt");
-					auto candidate=repository_.Load("save.txt");
-					log.Write(GameEvent::Program,"load success");
-					if(candidate->GetMode()!=mode) return candidate;
-					game->Restore(std::move(candidate));
-					view.ShowMessage("Загружено");
-					continue;
-				}
-				view.ShowMessage(game->Execute(cmd));
-			} catch(const std::exception& e) {
-				log.Write(GameEvent::ProgramError,e.what());
-				view.ShowMessage(e.what());
-			}
-		}
-		view.ShowOutcome(game->State().GetOutcome());
-		log.Write(GameEvent::Program,"session end / return to menu");
-		return nullptr;
-	}
+    Input& input_;
+    View& view_;
+    Log& log_;
+    SaveRepository repository_;
+    bool logWarningShown_ = false;
+
+    void WriteLog(int type, const std::string& message) {
+        if (!log_.Write(type, message) && !logWarningShown_) {
+            logWarningShown_ = true;
+            view_.ShowMessage("Не удалось записать журнал. Проверьте доступ к файлам.");
+        }
+    }
+    void ReportError(const std::exception& error) {
+        WriteLog(GameEvent::ProgramError, error.what());
+        view_.ShowMessage(error.what());
+    }
+    Session LoadSession() {
+        WriteLog(GameEvent::Program, "load attempt");
+        auto candidate = repository_.Load("save.txt");
+        WriteLog(GameEvent::Program, "load success");
+        return candidate;
+    }
+    void SaveSession(const Session& state) {
+        WriteLog(GameEvent::Program, "save attempt");
+        repository_.Save(state, "save.txt");
+        WriteLog(GameEvent::Program, "save success");
+        view_.ShowMessage("Сохранено");
+    }
+    std::optional<Session> PlaySelected(int mode, int difficulty,
+                                         std::optional<Session> saved) {
+        if (mode == 0) return Play<FixedLevels>(mode, difficulty, std::move(saved));
+        if (mode == 1) return Play<DefaultRandomLevels>(mode, difficulty, std::move(saved));
+        return Play<EndlessLevels>(mode, difficulty, std::move(saved));
+    }
+    template<class Levels>
+    std::optional<Session> Play(int mode, int difficulty, std::optional<Session> saved) {
+        auto sink = [this](int type, const std::string& message) { WriteLog(type, message); };
+        Game<Levels> game = saved ? Game<Levels>(std::move(*saved), sink)
+                                  : Game<Levels>(mode, difficulty, sink);
+        WriteLog(GameEvent::Program, "session start");
+        bool showControls = true;
+        while (game.State().GetOutcome() == GameOutcome::InProgress) {
+            const auto& state = game.State();
+            if (showControls && !state.NeedsInitialAbility()) {
+                view_.ShowMessage(input_.DescribeControls());
+                showControls = false;
+            }
+            view_.RenderSession(state);
+            view_.ShowPrompt();
+            auto command = state.NeedsInitialAbility() ? input_.ReadInitialAbility()
+                                                       : input_.Read();
+            try {
+                if (command.type == Command::Type::Save) {
+                    SaveSession(game.State());
+                } else if (command.type == Command::Type::Load) {
+                    auto candidate = LoadSession();
+                    // Для другого режима создаю Game с другим типом генератора.
+                    if (candidate.GetMode() != mode) return std::move(candidate);
+                    game.Restore(std::move(candidate));
+                    view_.ShowMessage("Загружено");
+                } else {
+                    view_.ShowMessage(game.Execute(command));
+                }
+            } catch (const std::exception& e) {
+                ReportError(e);
+            }
+        }
+        view_.ShowOutcome(game.State().GetOutcome());
+        WriteLog(GameEvent::Program, "session end / return to menu");
+        return std::nullopt;
+    }
 };

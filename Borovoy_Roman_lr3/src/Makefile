@@ -5,10 +5,7 @@ LDLIBS   =
 
 BUILD_DIR = build
 
-# Все .cpp из корня, кроме main.cpp и всего, что в tests/ и build/
-CORE_SRCS = $(filter-out ./main.cpp,$(shell find . -name '*.cpp' \
-              -not -path './$(BUILD_DIR)/*' \
-              -not -path './tests/*'))
+CORE_SRCS = $(filter-out ./main.cpp,$(wildcard ./*.cpp))
 
 CORE_OBJS = $(patsubst ./%.cpp,$(BUILD_DIR)/%.o,$(CORE_SRCS))
 CORE_DEPS = $(CORE_OBJS:.o=.d)

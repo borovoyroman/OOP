@@ -1,9 +1,14 @@
 #include "Repair.h"
-#include "World.h"
+#include "AbilityContext.h"
+#include "Robot.h"
 #include "Shield.h"
-bool Repair::Apply(World&, Robot& actor, const Position&) const {
-	int amount=10*level_, excess=amount-(actor.GetHealth().GetMaximum()-actor.GetHealth().GetCurrent());
-	actor.Heal(amount);
-	if(excess>0) actor.AddStatus(std::make_unique<Shield>(excess));
-	return true;
+#include <memory>
+
+bool Repair::Apply(const AbilityContext& context) const {
+    auto& actor = context.Actor();
+    int amount = 10 * level_;
+    int missing = actor.GetHealth().GetMaximum() - actor.GetHealth().GetCurrent();
+    actor.Heal(amount);
+    if (amount > missing) actor.AddStatus(std::make_unique<Shield>(amount - missing));
+    return true;
 }
